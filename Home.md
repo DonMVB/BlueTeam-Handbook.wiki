@@ -8,6 +8,9 @@ Here you will find a wide variety of Blue Team focused commands and tutorials fr
 3. [[Windows Process Explorer IR Guide (Windows 11)]]
 4. [[tcpdump and tshark for the Incident Responder]] and [[wireshark for the Incident Responder]]
 
+# Code from the books chapters is lised out in pages on the Wiki.
+
+[Chapter Four: Understanding Adversary Tools and Tactics](https://github.com/DonMVB/BlueTeam-Handbook/wiki/IR_Chapter_Four_Code)
 
 For examining Windows systems there are several scripts.
 1. [get-sysmon-exe-longtail.ps1](https://github.com/DonMVB/BTHbIR/blob/main/Processes%20/get-sysmon-exe-longtail.ps1) collects a long tail analysis view of EXE's frmo Event ID 1 in the sysmon logs. Has an "hours" counter in the script.
