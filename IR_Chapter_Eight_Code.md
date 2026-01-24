@@ -120,3 +120,32 @@ grep "install " /var/log/dpkg.log* \
        -exec zgrep "install " {} \; \
   | awk -v cutoff="$cutoff" '$1 >= cutoff'
 ```
+
+```
+cutoff=$(date -d '90 days ago' '+%Y-%m-%d')
+
+{
+  zcat /var/log/apt/history.log*.gz 2>/dev/null
+  cat  /var/log/apt/history.log      2>/dev/null
+} \
+| awk -v cutoff="$cutoff" '
+    /^Start-Date: / {
+      date = $2
+      if (date >= cutoff) {
+        record = 1
+        print "=== " $0 " ==="
+      } else {
+        record = 0
+      }
+    }
+
+    record && /^(Commandline|Install|Upgrade): / {
+      print $0
+    }
+
+    /^End-Date: / && record {
+      print $0
+      print ""
+    }
+  '
+```
