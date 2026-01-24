@@ -149,3 +149,75 @@ cutoff=$(date -d '90 days ago' '+%Y-%m-%d')
     }
   '
 ```
+
+## Containment with iptables
+```
+#!/bin/bash
+
+PATH=/sbin
+export PATH
+
+# Flush previous rules
+iptables -F
+
+# Default deny
+iptables -P INPUT DROP
+iptables -P OUTPUT DROP
+iptables -P FORWARD DROP
+
+# Loopback rules
+iptables -A INPUT  -i lo -j ACCEPT
+iptables -A OUTPUT -o lo -j ACCEPT
+iptables -A INPUT  -s 127.0.0.0/8 -j DROP
+
+# SSH from 10.110.0.0/16
+iptables -A INPUT -s 10.110.0.0/16 \
+  -p tcp --dport 22 -m state --state NEW -j ACCEPT
+
+# SSH from specific IPs
+iptables -A INPUT -s 192.168.44.36 \
+  -p tcp --dport 22 -m state --state NEW -j ACCEPT
+
+iptables -A INPUT -s 192.168.44.37 \
+  -p tcp --dport 22 -m state --state NEW -j ACCEPT
+
+# Established inbound traffic
+iptables -A INPUT -p tcp \
+  -m state --state ESTABLISHED,RELATED -j ACCEPT
+
+iptables -A INPUT -p udp \
+  -m state --state ESTABLISHED,RELATED -j ACCEPT
+
+iptables -A INPUT -p icmp \
+  -m state --state ESTABLISHED,RELATED -j ACCEPT
+
+# Allow all outbound traffic
+iptables -A OUTPUT -p tcp \
+  -m state --state NEW,ESTABLISHED -j ACCEPT
+
+iptables -A OUTPUT -p udp \
+  -m state --state NEW,ESTABLISHED -j ACCEPT
+
+iptables -A OUTPUT -p icmp \
+  -m state --state NEW,ESTABLISHED -j ACCEPT
+
+# Log remaining traffic
+iptables -A INPUT   -j LOG
+iptables -A OUTPUT  -j LOG
+iptables -A FORWARD -j LOG
+```
+IPTables also has a NAT chain. Here are a variety of commands to review its content.
+```
+# Show all NAT table rules with line numbers
+iptables -t nat -L -n --line-numbers
+# Show NAT table rules with packet/byte counters
+iptables -t nat -L -n -v
+# Show NAT table rules with both line numbers and counters
+iptables -t nat -L -n -v --line-numbers
+# Show just the PREROUTING chain in NAT table
+iptables -t nat -L PREROUTING -n -v
+# Show just the POSTROUTING chain in NAT table
+iptables -t nat -L POSTROUTING -n -v
+# Show just the OUTPUT chain in NAT table
+iptables -t nat -L OUTPUT -n -v
+```
