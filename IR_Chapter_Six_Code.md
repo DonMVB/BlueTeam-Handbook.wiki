@@ -70,3 +70,62 @@ else {
     Write-Host "`nNo changes made. WinRM HTTPS may still fail."
 }
 ```
+
+## Remove stand alone WinRM setup
+```
+Write-Host "Reverting WinRM HTTPS configuration..."
+
+# Remove WinRM HTTPS listener
+$ls = winrm enumerate winrm/config/Listener `
+        | Select-String "Transport=HTTPS"
+
+if ($ls) {
+    Write-Host "Removing WinRM HTTPS listener..."
+    winrm delete winrm/config/Listener?Address=*+Transport=HTTPS
+} else {
+    Write-Host "No HTTPS listener found."
+}
+
+# Remove firewall rule
+$fw = Get-NetFirewallRule -DisplayName "WinRM HTTPS" `
+        -ErrorAction SilentlyContinue
+
+if ($fw) {
+    Write-Host "Removing firewall rule..."
+    Remove-NetFirewallRule -DisplayName "WinRM HTTPS"
+} else {
+    Write-Host "No firewall rule found."
+}
+
+# Remove self-signed certificates
+Write-Host "Searching for WinRM self-signed certificates..."
+
+$certs = Get-ChildItem Cert:\LocalMachine\My `
+           | Where-Object {
+               $_.Subject -match "CN=IP-or-HOSTNAME-HERE"
+           }
+
+if ($certs) {
+    foreach ($c in $certs) {
+        Write-Host "Removing certificate: $($c.Thumbprint)"
+        Remove-Item "Cert:\LocalMachine\My\$($c.Thumbprint)"
+    }
+} else {
+    Write-Host "No matching certificates found."
+}
+
+# Reset LocalAccountTokenFilterPolicy
+Write-Host "Resetting LocalAccountTokenFilterPolicy..."
+
+Set-ItemProperty `
+  -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" `
+  -Name "LocalAccountTokenFilterPolicy" `
+  -Value 0 `
+  -ErrorAction SilentlyContinue
+
+# Disable WinRM
+Write-Host "Disabling WinRM service..."
+Disable-PSRemoting -Force
+
+Write-Host "WinRM HTTPS configuration reverted."
+```
