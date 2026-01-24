@@ -148,3 +148,50 @@ Disable-PSRemoting -Force
 
 Write-Host "WinRM HTTPS configuration reverted."
 ```
+## Commands to run commands on remote hosts
+
+```
+Single Target:
+Invoke-Command -ComputerName TARGET -ScriptBlock `
+     {‘Get-Process’}
+
+Multiple Targets:
+Invoke-Command -ComputerName TARGET1,TARGET2,TARGET3 `
+     -ScriptBlock {‘Get-Process’}
+
+Invoke-Command -Session $sessions -ScriptBlock {
+  Get-Process | Select-Object ProcessName, Id, CPU, WS
+} | Select-Object PSComputerName, ProcessName, Id, CPU, WS
+```
+```
+$TARGET = "PC-157033"
+$s = New-PSSession -ComputerName "$TARGET" `
+     -Credential(Get-Credential)
+Invoke-Command -Session $s -ScriptBlock {Get-Process} 	
+```
+##  Scripts to run commands on remote hosts
+Run commands on systems defined in a CSV whth a colum named ComputerName
+```
+# Define the path to the input CSV file, 
+# CSV needs a "ComputerName" column
+$csv = "C:\Path\computers.csv"
+$computers = Import-Csv $csv
+$results = Invoke-Command `
+  -ComputerName $computers.ComputerName `
+  -ScriptBlock {
+    $cn  = $env:COMPUTERNAME
+    $rk  = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+    $itm = Get-ItemProperty -Path $rk
+    foreach ($p in $itm.PSObject.Properties) {
+        [PSCustomObject]@{
+            ComputerName = $cn
+            Name         = $p.Name
+            Value        = $p.Value
+        }
+    }
+}
+$results | Format-Table -AutoSize
+$results | Export-Csv `
+  -Path "C:\Path\RunKeyResults.csv" `
+  -TypeInformation
+```
