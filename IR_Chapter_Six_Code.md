@@ -38,3 +38,41 @@ catch {
     Write-Error "An error occurred: $_"
 }
 ```
+If you need to detect and change adapters from Public to Private, this script can be used.
+```
+# WinRM Pre‑Check: Detect Public adapters and offer remediation
+
+Write-Host "Checking network profiles..."
+
+$profiles = Get-NetConnectionProfile
+
+$public = $profiles | Where-Object {
+    $_.NetworkCategory -eq "Public"
+}
+
+if (-not $public) {
+    Write-Host "No Public adapters detected. System is ready."
+    return
+}
+
+Write-Host "`nThe following adapters are set to Public:`n"
+$public | Format-Table Name, InterfaceAlias, InterfaceIndex, NetworkCategory
+
+Write-Host "`nWinRM HTTPS cannot be configured while any adapter is Public."
+Write-Host "You may switch them to Private or Domain."
+
+$choice = Read-Host "`nChange all Public adapters to Private? (Y/N)"
+
+if ($choice -match '^[Yy]$') {
+    foreach ($p in $public) {
+        Write-Host "Changing '$($p.Name)' to Private..."
+        Set-NetConnectionProfile `
+            -InterfaceIndex $p.InterfaceIndex `
+            -NetworkCategory Private
+    }
+    Write-Host "`nAll Public adapters changed to Private."
+}
+else {
+    Write-Host "`nNo changes made. WinRM HTTPS may still fail."
+}
+```
