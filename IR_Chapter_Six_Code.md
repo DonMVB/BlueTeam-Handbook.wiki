@@ -6,24 +6,19 @@ This is a non trivial process. In the example, the IP is used. This technique sh
 try {
     Enable-PSRemoting -Force
     Write-Host "WinRM is now enabled."
-
-    $hn  = "IP-or-HOSTNAME-HERE"
-    $cs  = "Cert:\LocalMachine\My"
+    $hn = "IP-or-HOSTNAME-HERE"
+    $cs = "Cert:\LocalMachine\My"
     $cert = New-SelfSignedCertificate `
               -DnsName $hn -CertStoreLocation $cs
-
     $tp = $cert.Thumbprint
     Write-Host "Self-signed certificate created. Thumbprint: $tp"
-
-    $A = "@{Hostname='$hn'; CertificateThumbprint='$tp'}"
+    # WSMan requires {KEY="VALUE";KEY="VALUE"} syntax
+    $A = "{Hostname=`"$hn`";CertificateThumbprint=`"$tp`"}"
     Write-Host $A
-
     winrm create `
       winrm/config/Listener?Address=*+Transport=HTTPS `
       $A
-
     Write-Host "WinRM HTTPS listener configured using $tp"
-
     New-NetFirewallRule `
       -Name "WinRM HTTPS" `
       -DisplayName "WinRM HTTPS" `
@@ -31,7 +26,6 @@ try {
       -LocalPort 5986 `
       -Direction Inbound `
       -Action Allow
-
     Write-Host "Firewall rule now allows WinRM HTTPS on port 5986."
 }
 catch {
