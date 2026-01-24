@@ -109,7 +109,8 @@ lsof -i -n -P \
     done \
   | sort -u
 ```
-##Package Checks
+## Package Checks
+
 ```
 #!/bin/bash
 cutoff=$(date -d '90 days ago' '+%Y-%m-%d')
