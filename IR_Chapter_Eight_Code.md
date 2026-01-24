@@ -109,3 +109,13 @@ lsof -i -n -P \
     done \
   | sort -u
 ```
+##Package Checks
+```
+#!/bin/bash
+cutoff=$(date -d '90 days ago' '+%Y-%m-%d')
+grep "install " /var/log/dpkg.log* \
+  | grep "$cutoff" \
+  || find /var/log -name "dpkg.log*" \
+       -exec zgrep "install " {} \; \
+  | awk -v cutoff="$cutoff" '$1 >= cutoff'
+```
