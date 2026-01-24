@@ -12,6 +12,7 @@ Here you will find a wide variety of Blue Team focused commands and tutorials fr
 
 1. [Chapter Four: Understanding Adversary Tools and Tactics](https://github.com/DonMVB/BlueTeam-Handbook/wiki/IR_Chapter_Four_Code)
 2. [Chapter Five: Windows Volatile Data Investigation](https://github.com/DonMVB/BlueTeam-Handbook/wiki/IR_Chapter_Five_Code)
+3. [Chapter Eight: Linux Volatile Data System Investigation](https://github.com/DonMVB/BlueTeam-Handbook/wiki/IR_Chapter_Eight_Code)
 
 For examining Windows systems there are several scripts.
 1. [get-sysmon-exe-longtail.ps1](https://github.com/DonMVB/BTHbIR/blob/main/Processes%20/get-sysmon-exe-longtail.ps1) collects a long tail analysis view of EXE's frmo Event ID 1 in the sysmon logs. Has an "hours" counter in the script.
