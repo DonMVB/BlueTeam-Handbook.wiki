@@ -70,7 +70,26 @@ else {
     Write-Host "`nNo changes made. WinRM HTTPS may still fail."
 }
 ```
+## Example of using WimRM with a standalone.
+```
+$dest = "192.168.1.97"
+# Create session options and persistent session
+$opts = New-PSSessionOption -SkipCACheck -SkipCNCheck -SkipRevocationCheck
 
+$session = New-PSSession -ComputerName $dest -Port 5986 -UseSSL -SessionOption $opts -Credential (Get-Credential)
+
+# Run commands and save output to files
+Invoke-Command -Session $session -ScriptBlock { Get-ComputerInfo } | `
+   Out-File "Get-ComputerInfo.txt"
+Invoke-Command -Session $session -ScriptBlock { Get-Process } | `
+   Out-File "Get-Process.txt"
+Invoke-Command -Session $session -ScriptBlock { Get-Service } | `
+   Out-File "Get-Service.txt"
+Invoke-Command -Session $session -ScriptBlock { Get-NetAdapter } | `
+   Out-File "Get-NetAdapter.txt"
+Remove-PSSession $session
+Write-Host "Output saved to files: Get-ComputerInfo.txt, Get-Process.txt, Get-Service.txt, Get-NetAdapter.txt"
+```
 ## Remove stand alone WinRM setup
 ```
 Write-Host "Reverting WinRM HTTPS configuration..."
