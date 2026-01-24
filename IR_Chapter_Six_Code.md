@@ -1,7 +1,7 @@
 # Chapter Six: Windows Host Analysis with PowerShell 
 
 ## Enable WinRM on a stand alone system
-This is a non trivial process. In the example, the IP is used. This technique should only be used when there is no option - such as enabling WinRM in the domain. 
+This is a non trivial process. In the example, the IP is used. This technique should only be used when there is no option - such as enabling WinRM in the domain. Note that this will not work when an adapter is Public. WinRM refuses to create an HTTPS listener or open the firewall rule if any active network adapter is marked Public. 
 ```
 try {
     Enable-PSRemoting -Force
