@@ -88,13 +88,24 @@ lsof -u "$USER" \
   | grep -v '^\[.*\]$' \
   | sort -u
 ```
+This is a particularly powerful command. It gets the command, user, address, and path by getting the process ID from 
+lsof, and looking for the exe name in the /proc pseudo file system. 
+
 ```
-lsof -i -n -P | grep -E "LISTEN|UDP.*\*:" | while read line; do
-    pid=$(echo "$line" | awk '{print $2}')
-    cmd=$(echo "$line" | awk '{print $1}')
-    user=$(echo "$line" | awk '{print $3}')
-    addr=$(echo "$line" | awk '{print $8 $9}')
-    path=$(readlink -f /proc/$pid/exe 2>/dev/null || echo "[UNKNOWN]")
-    echo "$cmd $user $addr $path"
-done | sort -u
+lsof -i -n -P \
+  | grep -E "LISTEN|UDP.*\*:" \
+  | while read line; do
+      pid=$(echo "$line" | awk '{print $2}')
+      cmd=$(echo "$line" | awk '{print $1}')
+      user=$(echo "$line" | awk '{print $3}')
+      addr=$(echo "$line" | awk '{print $8 $9}')
+
+      path=$(
+        readlink -f "/proc/$pid/exe" 2>/dev/null \
+          || echo "[UNKNOWN]"
+      )
+
+      echo "$cmd $user $addr $path"
+    done \
+  | sort -u
 ```
