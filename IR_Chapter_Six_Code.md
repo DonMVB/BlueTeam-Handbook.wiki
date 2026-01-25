@@ -568,4 +568,34 @@ Get-Process | Select-Object Name, Id, `
      @{Expression="Mem(MB)";Width=10}, `
      @{Expression="Description";Width=40}
 ```
+The script below creates a list of extensions and then uses a foreach loop in the search process. 
+```
+$searchPath = "C:\data” # Change to target directory
 
+# Define Microsoft Office-related extensions
+$officeExtensions = @("*.doc", "*.docx", "*.xls", "*.xlsx", `
+     "*.ppt", "*.pptx", "*.one", "*.pst", "*.ost")
+
+# Search for each extension
+$results = foreach ($ext in $officeExtensions) {
+    Get-ChildItem -Path $searchPath -Recurse -Filter $ext `
+        -File -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $acl = Get-Acl $_.FullName
+            [PSCustomObject]@{
+                FullPath      = $_.FullName
+                CreationTime  = $_.CreationTime
+                LastWriteTime = $_.LastWriteTime
+                Owner         = $acl.Owner
+            }
+        } catch {
+            Write-Warning "Could not access file: $($_.FullName)"
+        }
+    }
+}
+$results | Format-Table -AutoSize
+```
+Here is a a starting place script to searching files on a specific drive.  Thexe values  needs to be adjusted based on the case: Drive Letter, Date, and file suffix. 
+```
+Get-ChildItem C:\* -Include *.exe -Recurse -ErrorAction SilentlyContinue | Where-Object {$_.creationtime -gt "01/01/2025"} | Select-Object -Property Name, DirectoryName, FullName, Extension, Length, CreationTime, IsReadOnly | export-csv -Path "c:\IR\exe_files.csv" 
+```
