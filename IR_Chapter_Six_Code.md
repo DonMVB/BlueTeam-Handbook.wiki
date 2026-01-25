@@ -442,11 +442,37 @@ Get-WmiObject Win32_Process |
   } |
   Export-Csv -Path $fn -NoTypeInformation
 ```
-Or you can use a different tecdhnique - self referencing lists. Merged WMI + Get‑Process with Domain\User + Missing‑PID Safety. Exception handling for GetOwner. Reasons for missing ownsers.  Its like the "whole process tree enchalada" code. There is a commented out line “# $_.CommandLine” which you can uncomment if you want to see this running. 
+Or you can use a different tecdhnique - self referencing lists. Merged WMI + Get‑Process with Domain\User + Missing‑PID Safety. Exception handling for GetOwner. Reasons for missing ownsers.  There is a commented out line ```# "$_.ExecutablePath"   # debug``` which you can uncomment if you want to see this running. 
+
+Its like the "whole process tree enchalada" code. 
 ```
+$ts = (Get-Date).ToString("yyyyMMdd.HHmm")
+$fn = "C:\ir\procinfo_$ts.fullproc.csv"
+
 $wmi = Get-WmiObject Win32_Process
 $pro = Get-Process
 $map = @{}
+
+function Get-AppXFromServerName {
+  param($cmd)
+
+  if (-not $cmd) { return "" }
+
+  $ok = $cmd -match "-ServerName:([^\.]+)"
+  if (-not $ok) { return "" }
+
+  $sv = $Matches[1]
+
+  $pk = Get-AppxPackage -AllUsers |
+    Where-Object {
+      $_.PackageFamilyName -match $sv
+    }
+
+  if (-not $pk) { return "Unknown AppX package" }
+
+  $nm = $pk | Select-Object -ExpandProperty Name
+  return ($nm -join ";")
+}
 
 $wmi | ForEach-Object {
 
@@ -455,7 +481,9 @@ $wmi | ForEach-Object {
 
   try {
     $o = $_.GetOwner()
-    if ($o) { $usr = "$($o.Domain)\$($o.User)" }
+    if ($o) {
+      $usr = "$($o.Domain)\$($o.User)"
+    }
   }
   catch { $why = "GetOwner failed" }
 
@@ -475,35 +503,56 @@ $wmi | ForEach-Object {
   }
 
   $wmiId = [int]$_.ProcessId
-
+  $cmd   = $_.CommandLine
+  $img   = $_.ExecutablePath
+  $appx  = Get-AppXFromServerName $cmd
+  # "$_.ExecutablePath"   # debug
   $map[$wmiId] = @{
     User = $usr
-    Cmd  = $_.CommandLine
+    Cmd  = $cmd
+    Img  = $img
     Why  = $why
+    AppX = $appx
   }
-  # to observe this code running (it is slow), uncomment
-  # $_.CommandLine
 }
 
-$pro | ForEach-Object {
+$rows = $pro | ForEach-Object {
 
   $id = $_.Id
   $n  = $_.Name
 
-  $u = if ($map.ContainsKey($id)) { $map[$id].User } else { "" }
-  $c = if ($map.ContainsKey($id)) { $map[$id].Cmd  } else { "" }
-  $w = if ($map.ContainsKey($id)) { $map[$id].Why  } else {
-    "No WMI data"
-  }
+  $u = if ($map.ContainsKey($id)) {
+    $map[$id].User
+  } else { "" }
+
+  $c = if ($map.ContainsKey($id)) {
+    $map[$id].Cmd
+  } else { "" }
+
+  $i = if ($map.ContainsKey($id)) {
+    $map[$id].Img
+  } else { "" }
+
+  $w = if ($map.ContainsKey($id)) {
+    $map[$id].Why
+  } else { "No WMI data" }
+
+  $x = if ($map.ContainsKey($id)) {
+    $map[$id].AppX
+  } else { "" }
 
   [PSCustomObject]@{
     ProcessId   = $id
     Name        = $n
     User        = $u
+    ImagePath   = $i
     CommandLine = $c
     Reason      = $w
+    AppXPackage = $x
   }
-}  
+}
+
+$rows | Export-Csv -Path $fn -NoTypeInformation
 ```
 If you need to get some run time information, you can use Get Process information with CPU and memory details. This example also introduces specific width formatting so you can more precisely control the layout. 
 ```
