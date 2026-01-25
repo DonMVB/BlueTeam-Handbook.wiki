@@ -578,7 +578,6 @@ $rows = $pro | ForEach-Object {
     AppXPackage = $x
   }
 }
-
 $rows | Export-Csv -Path $fn -NoTypeInformation
 ```
 If you need to get some run time information, you can use Get Process information with CPU and memory details. This example also introduces specific width formatting so you can more precisely control the layout. 
@@ -595,6 +594,7 @@ Get-Process | Select-Object Name, Id, `
      @{Expression="Mem(MB)";Width=10}, `
      @{Expression="Description";Width=40}
 ```
+## Files and Directories 
 The script below creates a list of extensions and then uses a foreach loop in the search process. 
 ```
 $searchPath = "C:\data” # Change to target directory
@@ -622,7 +622,172 @@ $results = foreach ($ext in $officeExtensions) {
 }
 $results | Format-Table -AutoSize
 ```
-Here is a a starting place script to searching files on a specific drive.  Thexe values  needs to be adjusted based on the case: Drive Letter, Date, and file suffix. 
+Here are a few a a starting place script to searching files on a specific drive.  Thexe values  needs to be adjusted based on the case: Drive Letter, Date, and file suffix. 
+```
+$searchPath = "C:\data” # Change to target directory
+Get-ChildItem -Path $searchPath -Recurse -Filter *.ps1 -File `
+    -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $acl = Get-Acl $_.FullName
+        [PSCustomObject]@{
+            FullPath        = $_.FullName
+            CreationTime    = $_.CreationTime
+            LastWriteTime   = $_.LastWriteTime
+            Owner           = $acl.Owner
+        }
+    } catch {
+        Write-Warning "Could not access file: $($_.FullName)"
+    }
+}  
+```
+
 ```
 Get-ChildItem C:\* -Include *.exe -Recurse -ErrorAction SilentlyContinue | Where-Object {$_.creationtime -gt "01/01/2025"} | Select-Object -Property Name, DirectoryName, FullName, Extension, Length, CreationTime, IsReadOnly | export-csv -Path "c:\IR\exe_files.csv" 
 ```
+Microsoft Office extensions? We gotcah covered - just fix the path.
+```
+$searchPath = "C:\data” # Change to target directory
+
+# Define Microsoft Office-related extensions
+$officeExtensions = @("*.doc", "*.docx", "*.xls", "*.xlsx", `
+     "*.ppt", "*.pptx", "*.one", "*.pst", "*.ost")
+
+# Search for each extension
+$results = foreach ($ext in $officeExtensions) {
+    Get-ChildItem -Path $searchPath -Recurse -Filter $ext `
+        -File -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $acl = Get-Acl $_.FullName
+            [PSCustomObject]@{
+                FullPath      = $_.FullName
+                CreationTime  = $_.CreationTime
+                LastWriteTime = $_.LastWriteTime
+                Owner         = $acl.Owner
+            }
+        } catch {
+            Write-Warning "Could not access file: $($_.FullName)"
+        }
+    }
+}
+$results | Format-Table -AutoSize
+```
+Directory sizes? No problem.
+```
+$path = "C:\data" # Change to target directory
+Get-ChildItem -Path $path -Directory | ForEach-Object {
+    $folder = $_.FullName
+    $size = (Get-ChildItem -Path $folder -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+    [PSCustomObject]@{
+        Directory = $_.Name
+        Size_MB    = "{0:N2}" -f ($size / 1MB)
+    }
+} | Sort-Object SizeMB -Descending | Format-Table -AutoSize 
+```
+## Shares and Currently Open Server-Side Files
+
+```
+Get-CimInstance -ClassName Win32_Share |
+   Select-Object @{Name='PSComputerName'; 
+      Expression={$env:COMPUTERNAME}}, `
+         Name, Path, Description 
+```
+```
+# exclude bare directories with the notlike slash
+Get-SmbOpenFile |
+    Where-Object { $_.Path -notlike "*\" } |   
+    Select-Object ClientComputerName,
+         @{Name='FileName';Expression={Split-Path `
+            $_.Path -Leaf}}, Path, FileId
+```
+```
+Get-SmbOpenFile | select ClientComputerName, Path |
+   where-object {$_.path -notlike “*SYSVOL*” }
+```
+On a client system, you can see connections to a server, but you do not normally get the file name. 
+```
+# Path to Sysinternals Handle.exe program (change for your environment)
+$handlePath = "C:\sysinternals\handle.exe"
+# Run Handle.exe with command line option to filter to SMB redirector (\Device\Mup)
+$rawHandles = & $handlePath \Device\Mup /accepteula
+
+# Parse Handle output into structured objects
+$parsedHandles = foreach ($line in $rawHandles) {
+    # Match lines with PID and a file path under \Device\Mup
+    if ($line -match 'pid:\s*(\d+).*File.*\\Device\\Mup\\(.+)$') {
+        [PSCustomObject]@{
+            PID      = $matches[1]
+            FilePath = $matches[2]
+        }
+    }
+}
+
+# Get SMB open files
+$smbFiles = Get-SmbOpenFile | Select-Object ClientComputerName, Path, FileId
+# Correlate SMB open files with Handle output
+$report = foreach ($smb in $smbFiles) {
+    $match = $parsedHandles | Where-Object { $_.FilePath -like "*$($smb.FileName)*" -or $_.FilePath -like "*$($smb.Path)*" }
+    if ($match) {
+        [PSCustomObject]@{
+            ClientComputer = $smb.ClientComputerName
+            SharePath      = $smb.Path
+            FileId         = $smb.FileId
+            PID            = $match.PID
+            FileHandle     = $match.FilePath
+        }
+    }
+}
+
+# Display results
+$report | Format-Table -AutoSize
+#And export to CSV 
+$report | Export-Csv -Path "C:\Temp\SmbHandleReport.csv" -NoTypeInformation
+```
+Client system information:
+```
+On a client system, you can see connections to a server, but you do
+not normally get the filename:
+
+# Path to Sysinternals Handle.exe program (change for
+# your environment)
+$handlePath = "C:\bin\handle.exe"
+# Run Handle.exe with command line option to filter to SMB
+# redirector (\Device\Mup)
+$rawHandles = & $handlePath \Device\Mup /accepteula
+
+# Parse Handle output into structured objects
+$parsedHandles = foreach ($line in $rawHandles) {
+    # Match lines with PID and a file path under \Device\Mup
+    if ($line -match 'pid:\s*(\d+).*File.*\\Device\\Mup\\(.+)$') {
+        [PSCustomObject]@{
+            PID      = $matches[1]
+            FilePath = $matches[2]
+        }
+    }
+}
+
+# Get SMB open files
+$smbFiles = Get-SmbOpenFile | Select-Object `
+   ClientComputerName, Path, FileId
+
+# Correlate SMB open files with Handle output
+$report = foreach ($smb in $smbFiles) {
+    $match = $parsedHandles | Where-Object { `
+       $_.FilePath -like "*$($smb.FileName)*" -or `
+       $_.FilePath -like "*$($smb.Path)*" }
+    if ($match) {
+        [PSCustomObject]@{
+            ClientComputer = $smb.ClientComputerName
+            SharePath      = $smb.Path
+            FileId         = $smb.FileId
+            PID            = $match.PID
+            FileHandle     = $match.FilePath
+        }
+    }
+}
+
+# Display results
+$report | Format-Table -AutoSize
+#And export to CSV 
+$report | Export-Csv -Path "C:\IR\SmbHandleReport.csv" `
+   -NoTypeInformation
+ ```
