@@ -442,5 +442,62 @@ Get-WmiObject Win32_Process |
   } |
   Export-Csv -Path $fn -NoTypeInformation
 ```
-Or you can use a different tecdhnique - self referencing lists.
+Or you can use a different tecdhnique - self referencing lists. Merged WMI + Get‑Process with Domain\User + Missing‑PID Safety. Exception handling for GetOwner. Reasons for missing ownsers.  Its like the "whole process tree enchalada" code. 
+```
+$wmi = Get-WmiObject Win32_Process
+$pro = Get-Process
+$map = @{}
+
+$wmi | ForEach-Object {
+
+  $usr = ""
+  $why = ""
+
+  try {
+    $o = $_.GetOwner()
+    if ($o) { $usr = "$($o.Domain)\$($o.User)" }
+  }
+  catch {
+    $why = "GetOwner failed"
+  }
+
+  if (-not $usr) {
+    if ($_.ProcessId -lt 5) {
+      $why = "System process"
+    }
+    elseif (-not $_.ExecutablePath) {
+      $why = "No token"
+    }
+    elseif ($_.Name -match "defender|av|security") {
+      $why = "Protected process"
+    }
+    elseif (-not $why) {
+      $why = "Unknown"
+    }
+  }
+
+  $map[$_.ProcessId] = @{
+    User = $usr
+    Cmd  = $_.CommandLine
+    Why  = $why
+  }
+}
+
+$pro | ForEach-Object {
+
+  $id = $_.Id
+  $n  = $_.Name
+
+  $u = if ($map[$id]) { $map[$id].User } else { "" }
+  $c = if ($map[$id]) { $map[$id].Cmd  } else { "" }
+  $w = if ($map[$id]) { $map[$id].Why  } else { "No WMI data" }
+
+  [PSCustomObject]@{
+    ProcessId   = $id
+    Name        = $n
+    User        = $u
+    CommandLine = $c
+    Reason      = $w
+  }
+}
 ```
