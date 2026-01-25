@@ -442,7 +442,7 @@ Get-WmiObject Win32_Process |
   } |
   Export-Csv -Path $fn -NoTypeInformation
 ```
-Or you can use a different tecdhnique - self referencing lists. Merged WMI + Get‑Process with Domain\User + Missing‑PID Safety. Exception handling for GetOwner. Reasons for missing ownsers.  Its like the "whole process tree enchalada" code. 
+Or you can use a different tecdhnique - self referencing lists. Merged WMI + Get‑Process with Domain\User + Missing‑PID Safety. Exception handling for GetOwner. Reasons for missing ownsers.  Its like the "whole process tree enchalada" code. There is a commented out line “# $_.CommandLine” which you can uncomment if you want to see this running. 
 ```
 $wmi = Get-WmiObject Win32_Process
 $pro = Get-Process
@@ -457,9 +457,7 @@ $wmi | ForEach-Object {
     $o = $_.GetOwner()
     if ($o) { $usr = "$($o.Domain)\$($o.User)" }
   }
-  catch {
-    $why = "GetOwner failed"
-  }
+  catch { $why = "GetOwner failed" }
 
   if (-not $usr) {
     if ($_.ProcessId -lt 5) {
@@ -476,11 +474,15 @@ $wmi | ForEach-Object {
     }
   }
 
-  $map[$_.ProcessId] = @{
+  $wmiId = [int]$_.ProcessId
+
+  $map[$wmiId] = @{
     User = $usr
     Cmd  = $_.CommandLine
     Why  = $why
   }
+  # to observe this code running (it is slow), uncomment
+  # $_.CommandLine
 }
 
 $pro | ForEach-Object {
@@ -488,9 +490,11 @@ $pro | ForEach-Object {
   $id = $_.Id
   $n  = $_.Name
 
-  $u = if ($map[$id]) { $map[$id].User } else { "" }
-  $c = if ($map[$id]) { $map[$id].Cmd  } else { "" }
-  $w = if ($map[$id]) { $map[$id].Why  } else { "No WMI data" }
+  $u = if ($map.ContainsKey($id)) { $map[$id].User } else { "" }
+  $c = if ($map.ContainsKey($id)) { $map[$id].Cmd  } else { "" }
+  $w = if ($map.ContainsKey($id)) { $map[$id].Why  } else {
+    "No WMI data"
+  }
 
   [PSCustomObject]@{
     ProcessId   = $id
@@ -499,5 +503,5 @@ $pro | ForEach-Object {
     CommandLine = $c
     Reason      = $w
   }
-}
-```
+}  
+
