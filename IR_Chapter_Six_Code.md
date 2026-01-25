@@ -273,3 +273,174 @@ Get-CimInstance Win32_UserAccount `
   -Filter 'LocalAccount="True" AND Disabled="False"' |
   Select Domain, Name, SID, Disabled, LoginScript 
 ```
+You can also look for accounts that are enalbed and recently created with a litle date math.
+```
+Get-LocalUser | Where-Object {
+    $_.Enabled -eq $true -and
+    $_.PasswordLastSet -gt (Get-Date).AddDays(-60)
+} | Format-Table Name, Description, PasswordLastSet
+```
+You can get local accounts, Microsoft Cloud accounts, and the principal source with this code.
+```
+$admins = Get-LocalGroupMember Administrators
+
+$admins | ForEach-Object {
+
+    $local = $_.Name
+    $src   = $_.PrincipalSource
+    $sid   = $_.SID.Value
+    $cloud = ""
+
+    if ($src -eq "MicrosoftAccount") {
+
+        # Path 1: IdentityStore
+        $p1 = "HKLM:\SOFTWARE\Microsoft\IdentityStore\" +
+              "LogonCache\$sid"
+
+        $u1 = (Get-ItemProperty $p1 `
+              -ErrorAction SilentlyContinue).UserName
+
+        # Path 2: Credential Providers
+        $p2 = "HKLM:\SOFTWARE\Microsoft\Windows\" +
+              "CurrentVersion\Authentication\" +
+              "Credential Providers\*\$sid\Usernames\*"
+
+        $u2 = (Get-ChildItem $p2 `
+              -ErrorAction SilentlyContinue |
+              Select -ExpandProperty PSChildName `
+              -ErrorAction SilentlyContinue)
+
+        if ($u1) { $cloud = $u1 }
+        elseif ($u2) { $cloud = $u2 }
+    }
+
+    [PSCustomObject]@{
+        LocalName        = $local
+        CloudName        = $cloud
+        PrincipalSource  = $src
+    }
+} | Format-Table -AutoSize
+```
+## Network Configuration for IPv4 and IPv6
+```
+Get-WmiObject -Class Win32_NetworkAdapterConfiguration -Filter `
+   IPEnabled=TRUE | format-table  
+
+Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter `
+   IPEnabled=TRUE | format-table
+
+Get-NetIPAddress | select-object AddressFamily, AddressState, `
+   IPaddress, InterfaceAlias, PrefixLength, Type | Format-Table 
+```
+Windows 10 and 11 (Actually, Vista and forward) is dual IP stack enabled - IPv4 and IPv6. This code will get active addresses for both L3 protocols.
+Note: IPv6 has an almost clinical addiction to updating the IPv6 Globally Unique IPv6 Address every 24 hours. If that is a permitted conifiguration, then the Globally Unique IPv6 address will be updated daily.
+```
+Get-CimInstance Win32_NetworkAdapterConfiguration `
+  -Filter "IPEnabled=TRUE" |
+  Select Description,
+    @{ Name="IPv4"; Expression = {
+         ($_.IPAddress |
+           Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' }
+         ) -join ", "
+       }
+    },
+    @{ Name="IPv6"; Expression = {
+         ($_.IPAddress |
+           Where-Object { $_ -match ':' }
+         ) -join ", "
+       }
+    } |
+  Format-Table 
+```
+To get as much info as possible into a CSV, you know, like you want to be a data scientist but for Windows operating systems, use this.
+```
+$ts = (Get-Date).ToString("yyyyMMdd.HHmm")
+
+$fn = "C:\ir\netadapter_$ts.csv"
+
+Get-NetAdapter -Name "*" -IncludeHidden |
+  Export-Csv -Path $fn
+```
+Here is some basic ASEP extraction code. There is a more complete script in the repository.
+```
+$HKSW  = "HKLM:\SOFTWARE"
+$HKCUW = "HKCU:\SOFTWARE"
+$RunKeyPaths = @(
+  "$HKSW\Microsoft\Windows\CurrentVersion\Run",
+  "$HKSW\Microsoft\Windows\CurrentVersion\RunOnce",
+  "$HKSW\Microsoft\Windows\CurrentVersion\RunOnceEx",
+  "$HKCUW\Microsoft\Windows\CurrentVersion\Run",
+  "$HKCUW\Microsoft\Windows\CurrentVersion\RunOnce",
+  "$HKCUW\Microsoft\Windows\CurrentVersion\RunOnceEx",
+  "$HKSW\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+  "$HKSW\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce",
+  "$HKSW\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
+  "$HKCUW\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run"
+)
+
+foreach ($path in $RunKeyPaths) {
+  Write-Host "Analyzing: $path"
+  if (Test-Path $path) {
+    try {
+      $reg = Get-ItemProperty $path -ErrorAction Stop
+      $props = $reg.PSObject.Properties.Name |
+        Where-Object {
+          $_ -notin @(
+            'PSPath','PSParentPath','PSChildName',
+            'PSDrive','PSProvider'
+          )
+        }
+      if ($props.Count -gt 0) {
+        foreach ($p in $props) {
+          $val = $reg.$p
+          Write-Host "  Name: $p"
+          Write-Host "  Data: $val"
+        }
+      } else {
+        Write-Host "  No startup entries found"
+      }
+    }
+    catch {
+      Write-Host "  Error: $($_.Exception.Message)"
+    }
+  } else {
+    Write-Host "  Path does not exist: $path"
+  }
+  Write-Host "-----"
+}
+```
+## Process Information
+```
+
+$ts = (Get-Date).ToString("yyyyMMdd.HHmm")
+$fn = "C:\ir\procinfo_$ts.csv"
+
+Get-WmiObject Win32_Process | select ProcessId, ParentProcessId, CreationDate, `
+   ProcessName, Name, ExecutablePath, CommandLine | export-csv -path `
+   $fn -NoTypeInformation  
+```
+You can get more complete process information and add in the user name. This code takes a while to run - it is not quick on Win 11.
+```
+$ts = (Get-Date).ToString("yyyyMMdd.HHmm")
+$fn = "C:\ir\procinfo_$ts.csv"
+
+Get-WmiObject Win32_Process |
+  ForEach-Object {
+    $u = $_.GetOwner()
+    $user = if ($u) { "$($u.Domain)\$($u.User)" } else { "" }
+
+    [PSCustomObject]@{
+      ProcessId       = $_.ProcessId
+      ParentProcessId = $_.ParentProcessId
+      CreationDate    = $_.CreationDate
+      ProcessName     = $_.ProcessName
+      Name            = $_.Name
+      ExecutablePath  = $_.ExecutablePath
+      CommandLine     = $_.CommandLine
+      UserName        = $user
+    }
+  } |
+  Export-Csv -Path $fn -NoTypeInformation
+```
+Or you can use a different tecdhnique - self referencing lists.
+```
