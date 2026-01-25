@@ -214,3 +214,62 @@ foreach ($u in $res.Updates) {
                 IsHidden
 }
 ```
+
+## User Accounts, Groups, and Current Logins 
+
+```
+Get-LocalUser | select -Property Name, SID, `
+    PrincipalSource, ObjectClass, Enabled, PasswordLastSet 
+```
+
+To find Microsoft accounts, which are common on Windows 11, use this.
+```
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$base = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\" +
+        "Authentication\Credential Providers\*\$sid\Usernames\*"
+
+$uk = (Get-ChildItem $base).PSPath
+$leafs = Get-ChildItem "$uk\*" |
+         Split-Path -Leaf |
+         Where-Object { $_ -eq 'MicrosoftAccount' }
+if ($leafs) {
+    $uk | Split-Path -Leaf
+}
+```
+For account name and logon history, use this.
+```
+Get-WmiObject -Class Win32_LogonSession |            
+foreach {            
+ $ap = $_.AuthenticationPackage
+ $ltype =$_.LogonType
+ $data = $_                        
+ $id = $data.__RELPATH -replace """", "'"            
+ $q = "ASSOCIATORS OF {$id} WHERE ResultClass = Win32_Account"
+ Get-WmiObject  -Query $q |
+ select @{N="User";E={$($_.Caption)}},
+        @{N="AuthPkg";E={$ap}}, @{N="LogonType";E={$ltype}}, `
+        @{N="LogonTime";E={$data.ConvertToDateTime($data.StartTime)}}
+} 
+```
+For locally defined users, there are a few options.
+```
+Get-WmiObject Win32_UserAccount -filter "LocalAccount=True" | `
+Select-Object Domain,Name,SID,Disabled,LoginScript | ft
+
+Get-CimInstance -ClassName Win32_UserAccount -Filter `
+    'LocalAccount=True' |
+    Select-Object Domain, Name, SID, Disabled, LoginScript |
+    Format-Table
+```
+For locally defined user accounts, here are some options that show these accounts; they are not common in a domain configuration.
+```
+# WMI version
+Get-WmiObject Win32_UserAccount `
+  -Filter 'LocalAccount="True" AND Disabled="False"' |
+  Select Domain, Name, SID, Disabled, LoginScript
+
+# CIM version
+Get-CimInstance Win32_UserAccount `
+  -Filter 'LocalAccount="True" AND Disabled="False"' |
+  Select Domain, Name, SID, Disabled, LoginScript 
+```
