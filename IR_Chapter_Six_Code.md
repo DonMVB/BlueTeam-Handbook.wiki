@@ -195,3 +195,22 @@ $results | Export-Csv `
   -Path "C:\Path\RunKeyResults.csv" `
   -TypeInformation
 ```
+
+## Machine and OS Information
+
+```
+$ses = New-Object -ComObject Microsoft.Update.Session
+$srch = $ses.CreateUpdateSearcher()
+
+$q = "IsInstalled=1 and RebootRequired=0 and Type='Software'"
+$res = $srch.Search($q)
+
+foreach ($u in $res.Updates) {
+    $u | Select `
+      -Property LastDeploymentChangeTime, `
+                Title, `
+                Description, `
+                IsPresent, `
+                IsHidden
+}
+```
