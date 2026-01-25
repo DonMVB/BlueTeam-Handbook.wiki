@@ -214,6 +214,33 @@ foreach ($u in $res.Updates) {
                 IsHidden
 }
 ```
+Search for files in a path created after a given date.
+```
+Get-ChildItem C:\data\* -Include *.exe -Recurse -ErrorAction SilentlyContinue | 
+    Where-Object {$_.creationtime -gt "01/01/2025"} | 
+    Select-Object -Property Name, DirectoryName, FullName, Extension, Length, `
+    CreationTime, IsReadOnly | 
+    export-csv -Path "c:\IR\exe_files.csv" -NoTypeInformation
+```
+To see file names, created time, modified time, and file size in MB rounded to two significant digits. Out-GridView for readability, but you can easily change that for | Export-CSV.
+```
+Get-ChildItem -Path C:\data -Recurse |
+  Select-Object `
+    Name, `
+    @{Name="FullPath";Expression={$_.FullName}}, `
+    @{Name="Size_In_MB";Expression={
+        [math]::Round(($_.Length / 1MB),2)
+    }}, `
+    CreationTime, `
+    LastWriteTime |
+  Select-Object `
+    Name, `
+    FullPath, `
+    Size_In_MB, `
+    CreationTime, `
+    LastWriteTime `
+ | out-gridview 
+```
 
 ## User Accounts, Groups, and Current Logins 
 
