@@ -504,4 +504,19 @@ $pro | ForEach-Object {
     Reason      = $w
   }
 }  
+```
+If you need to get some run time information, you can use Get Process information with CPU and memory details. This example also introduces specific width formatting so you can more precisely control the layout. 
+```
+Get-Process | Select-Object Name, Id, `
+   @{Label="CPU";Expression={$_.CPU}}, `
+   @{Label="Mem(MB)";
+     Expression={[math]::Round($_.PrivateMemorySize64/1MB,2)}}, `
+   Description | 
+   Format-Table `
+     @{Expression="Name";Width=25}, `
+     @{Expression="Id";Width=8}, `
+     @{Expression="CPU";Width=10}, `
+     @{Expression="Mem(MB)";Width=10}, `
+     @{Expression="Description";Width=40}
+```
 
