@@ -1151,3 +1151,192 @@ foreach ($t in $tasks) {
   }
 }
 ```
+## Active Network Connections
+Want to replace NetStat? POSH can do it.
+```
+Get-NetTCPConnection | Where-Object { $_.State -eq `
+   'Established' } | Format-Table -AutoSize 
+```
+With very specific formatting as well - and more output (because we need more output!)
+```
+function Get-NetworkStatistics {
+
+  $props = @(
+    'Protocol','LocalAddress','LocalPort',
+    'RemoteAddress','RemotePort','State',
+    'ProcessName','PID'
+  )
+
+  netstat -ano |
+    Select-String -Pattern '\s+(TCP|UDP)' |
+    ForEach-Object {
+
+      $it = $_.Line.Split(
+        " ",[System.StringSplitOptions]::RemoveEmptyEntries
+      )
+
+      if ($it[1] -notmatch '^\[::') {
+
+        $la = $it[1] -as [ipaddress]
+        if ($la.AddressFamily -eq 'InterNetworkV6') {
+          $lAddr = $la.IPAddressToString
+          $lPort = $it[1].Split(']:')[-1]
+        }
+        else {
+          $lAddr = $it[1].Split(':')[0]
+          $lPort = $it[1].Split(':')[-1]
+        }
+
+        $ra = $it[2] -as [ipaddress]
+        if ($ra.AddressFamily -eq 'InterNetworkV6') {
+          $rAddr = $ra.IPAddressToString
+          $rPort = $it[2].Split(']:')[-1]
+        }
+        else {
+          $rAddr = $it[2].Split(':')[0]
+          $rPort = $it[2].Split(':')[-1]
+        }
+
+        $pn = (Get-Process -Id $it[-1] `
+          -ErrorAction SilentlyContinue).Name
+
+        New-Object PSObject -Property @{
+          PID           = $it[-1]
+          ProcessName   = $pn
+          Protocol      = $it[0]
+          LocalAddress  = $lAddr
+          LocalPort     = $lPort
+          RemoteAddress = $rAddr
+          RemotePort    = $rPort
+          State         = if ($it[0] -eq 'TCP') { $it[3] } else { $null }
+        } | Select-Object -Property $props
+      }
+    }
+}
+
+Get-NetworkStatistics |
+  Format-Table `
+    @{Label='Protocol';Width=8;Expression={$_.Protocol}}, `
+    @{Label='LocalAddress';Width=22;Expression={$_.LocalAddress}}, `
+    @{Label='LPort';Width=6;Expression={$_.LocalPort}}, `
+    @{Label='RemoteAddress';Width=22;Expression={$_.RemoteAddress}}, `
+    @{Label='RPort';Width=6;Expression={$_.RemotePort}}, `
+    @{Label='State';Width=12;Expression={$_.State}}, `
+    @{Label='ProcessName';Width=20;Expression={$_.ProcessName}}, `
+    @{Label='PID';Width=6;Expression={$_.PID}}
+```
+To get the command line - here is the code. 
+```
+$hdr = (
+  "LocalAddress`tLocalPort`tRemoteAddress`tRemotePort`t" +
+  "State`tOwningProcess`tCommandLine"
+)
+
+$path = "C:\IR\Net_Cons.tsv"
+
+$hdr | Out-File -FilePath $path
+
+Get-NetTCPConnection |
+  Where-Object { $_.State -eq 'Established' } |
+  ForEach-Object {
+
+    $opid = $_.OwningProcess
+
+    $ci = Get-CimInstance Win32_Process `
+      -Filter "ProcessID = $opid" |
+      Select-Object -ExpandProperty CommandLine
+
+    $ln = $_.LocalAddress
+    $lp = $_.LocalPort
+    $rn = $_.RemoteAddress
+    $rp = $_.RemotePort
+    $st = $_.State
+    $cl = $ci
+
+    "$ln`t$lp`t$rn`t$rp`t$st`t$opid`t$cl"
+  } |
+  Out-File -Append -FilePath $path
+```
+Not happy with that? Want the user name too? How about some IPv6 Normalization? Process creation time? 
+This is best effort attempt to add the user name to the network connection. 
+```
+$hdr = (
+  "LocalAddress`tLocalPort`tRemoteAddress`tRemotePort`t" +
+  "State`tOwningProcess`tOwner`tCreated`tCommandLine"
+)
+
+$path = "C:\IR\Net_Cons.tsv"
+
+$hdr | Out-File -FilePath $path
+
+function Get-Owner {
+  param([int]$pnum)
+
+  try {
+    $p = Get-Process -Id $pnum -ErrorAction Stop
+    $h = $p.Handle
+    $wi = New-Object `
+      System.Security.Principal.WindowsIdentity($h)
+    return $wi.User.Translate(
+      [System.Security.Principal.NTAccount]
+    ).Value
+  }
+  catch {}
+
+  try {
+    $w = Get-WmiObject Win32_Process `
+      -Filter "ProcessId=$pnum"
+    $o = $w.GetOwner()
+    if ($o.User) {
+      return "$($o.Domain)\$($o.User)"
+    }
+  }
+  catch {}
+
+  try {
+    $sid = (Get-Process -Id $pnum `
+      -ErrorAction Stop).GetOwnerSid()
+    return $sid.Translate(
+      [System.Security.Principal.NTAccount]
+    ).Value
+  }
+  catch {}
+
+  return "Unknown"
+}
+
+function Norm-IP {
+  param($v)
+  if ($v -match '^\[(.+)\]:(\d+)$') {
+    return @($Matches[1],$Matches[2])
+  }
+  $p = $v.Split(':')
+  return @($p[0],$p[-1])
+}
+
+Get-NetTCPConnection |
+  Where-Object { $_.State -eq 'Established' } |
+  ForEach-Object {
+
+    $opid = $_.OwningProcess
+
+    $ci = Get-CimInstance Win32_Process `
+      -Filter "ProcessID = $opid"
+
+    $cl = $ci.CommandLine
+    $ct = $ci.CreationDate
+    $own = Get-Owner $opid
+
+    $l = Norm-IP ($_.LocalAddress + ":" + $_.LocalPort)
+    $r = Norm-IP ($_.RemoteAddress + ":" + $_.RemotePort)
+
+    $ln = $l[0]
+    $lp = $l[1]
+    $rn = $r[0]
+    $rp = $r[1]
+    $st = $_.State
+
+    "$ln`t$lp`t$rn`t$rp`t$st`t$opid`t$own`t$ct`t$cl"
+  } |
+  Out-File -Append -FilePath $path
+```
