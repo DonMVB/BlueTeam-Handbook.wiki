@@ -1340,3 +1340,243 @@ Get-NetTCPConnection |
   } |
   Out-File -Append -FilePath $path
 ```
+## Installed Applications
+A few different ways to get app info.
+```
+Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, `
+HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | 
+    Where-Object {$_.DisplayName} | 
+    Select-Object DisplayName, DisplayVersion, Publisher, InstallDate | Sort-Object DisplayName 
+```
+And sizes
+```
+$sw = "HKLM:\Software\"
+$reg1 = $sw+"Microsoft\Windows\CurrentVersion\Uninstall\*"
+$reg2 = $sw+"Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+
+Get-ItemProperty $reg1, $reg2 |
+  Where-Object { $_.DisplayName } |
+  Select-Object DisplayName, DisplayVersion, Publisher,
+    @{Name="Size(MB)";Expression={[math]::Round($_.EstimatedSize/1024,2)}} |
+  Sort-Object DisplayName 
+```
+Not forensically sound, but will provide a lot of information.
+```
+Get-CimInstance -ClassName Win32_Product |
+    Select-Object Name, Version, Vendor, InstallDate |
+    Sort-Object Name 
+```
+## Files Changed since a specific time
+```
+Get-ChildItem C:\data -recurse |
+   select name, fullname, lastwritetime |
+   where {$_.lastwritetime -gt "2025-01-01 12:00:00" } |
+   Out-GridView   
+```
+```
+$TargetDate=Get-Date "2025-01-01"
+Get-ChildItem -path c:\data -Recurse -file -ErrorAction SilentlyContinue |
+   Where-Object { $_.LastWriteTime -ge $TargetDate } | 
+   select Length, CreationTime, LastWriteTime, FullName 
+```
+```
+
+Get-ChildItem -Path C:\Data -ErrorAction SilentlyContinue `
+  -Recurse |
+  Sort-Object -Property Length -Descending |
+  Format-Table -AutoSize -Wrap `
+    @{Label="LastAccess";Expression={
+      ($_.LastWriteTime).ToShortDateString()
+    }}, `
+    @{Label="SizeMB";Expression={
+      "{0:N2}" -f ($_.Length/1MB)
+    }}, `
+    FullName
+```
+## Searching for Alternate Data Streams
+```
+# Find the user's profile path
+$userProfile = [Environment]::GetFolderPath("UserProfile")
+
+# Determine if OneDrive is in use
+# $oneDrivePath = "$userProfile\OneDrive"
+# $basePath = if (Test-Path $oneDrivePath) { $oneDrivePath } else { $userProfile }
+
+# Look in the users Downloads directory
+# $Downloads = "$userProfile\ Downloads "
+# $basePath = if (Test-Path $Downloads) { $Downloads } else { $userProfile }
+
+# Search for files with ADS; extract MOTW URLs
+Get-ChildItem -Path $basePath -Recurse -Force -ErrorAction SilentlyContinue |
+    Where-Object { -not $_.PSIsContainer } |
+    ForEach-Object {
+        try {
+            $streams = Get-Item -Path $_.FullName -Stream * -ErrorAction Stop
+            $zoneStream = $streams | Where-Object { $_.Stream -eq "Zone.Identifier" }
+            if ($zoneStream) {
+                $streamContent = Get-Content -Path $_.FullName -Stream "Zone.Identifier" -ErrorAction Stop
+                $urlLine = $streamContent | Where-Object { $_ -match '^(ReferrerUrl|HostUrl)=' }
+                if ($urlLine) {
+                    [PSCustomObject]@{
+                        File = $_.FullName
+                        Stream = "Zone.Identifier"
+                        URL = ($urlLine -replace '^(ReferrerUrl|HostUrl)=', '')
+                    }
+                }
+            }
+        } catch {
+            Write-Verbose "Error processing $($_.FullName): $_"
+        }
+    } 
+```
+Below is an update of the prior script that gets more inforamtion, and scans every file under c:\users. That will capture the public directory as well.
+```
+# Find all user profile paths
+$ups=Get-ChildItem C:\Users -Directory |
+  Select-Object -ExpandProperty FullName
+
+# Determine if OneDrive is in use
+# $od="$u\OneDrive"
+# $basePath=if(Test-Path $od){$od}else{$u}
+
+# Look in the users Downloads directory
+# $dl="$u\Downloads"
+# $basePath=if(Test-Path $dl){$dl}else{$u}
+
+# Default base path (all profiles)
+$basePaths=$ups
+
+# Search for files with ADS; extract MOTW URLs
+foreach($bp in $basePaths){
+  Get-ChildItem -Path $bp -Recurse -Force `
+    -ErrorAction SilentlyContinue |
+    Where-Object { -not $_.PSIsContainer } |
+    ForEach-Object {
+      try {
+        $s=Get-Item -Path $_.FullName -Stream * `
+          -ErrorAction Stop
+        $z=$s|Where-Object{ $_.Stream -eq "Zone.Identifier" }
+        if($z){
+          $c=Get-Content -Path $_.FullName `
+            -Stream "Zone.Identifier" -ErrorAction Stop
+          $uL=$c|Where-Object{
+            $_ -match '^(ReferrerUrl|HostUrl)='
+          }
+          if($uL){
+            $h=Get-FileHash -Path $_.FullName `
+              -Algorithm SHA256
+            [PSCustomObject]@{
+              File=$_.FullName
+              Stream="Zone.Identifier"
+              URL=($uL -replace '^(ReferrerUrl|HostUrl)=','')
+              SizeMB=("{0:N2}" -f ($_.Length/1MB))
+              Created=$_.CreationTime
+              Modified=$_.LastWriteTime
+              Accessed=$_.LastAccessTime
+              Hash=$h.Hash
+            }
+          }
+        }
+      } catch {
+        Write-Verbose "Error processing $($_.FullName): $_"
+      }
+    }
+}
+```
+```
+Get-ChildItem -path C:\ -recurse -ErrorAction SilentlyContinue |
+     Where-Object { $_.Name -match '^*\.log$' } |
+     Where {  Write-Host $_.FullName }
+```
+```
+Get-ChildItem -Recurse -ea 0|
+   Sort -descending -property length |
+   Select -first 10 name, @{Name="Gigabytes"; `
+   Expression={[Math]::round($_.length / 1GB, 2)}}
+```
+## USB Info on Windows 11
+You can use the WMI interface for a more exhaustive list of all USB devices:
+```
+Get-WmiObject Win32_USBControllerDevice |%{[wmi]($_.Dependent)} |
+Sort Description, DeviceID | ft Description,DeviceID -auto 
+```
+Or user this approach which is the cleanest way to get USB information on Windows 11:
+```
+Get-PnpDevice -Class USB |
+  Sort-Object FriendlyName |
+  Format-Table FriendlyName,InstanceId -AutoSize
+```
+## Volume Shadow Copy State
+```
+$volumes = gwmi Win32_Volume -filter "DriveType = '3'" -Property DeviceID,DriveLetter,Label  | sort {$_.DriveLetter}
+$snapshots = gwmi Win32_ShadowCopy -Property ID, InstallDate, VolumeName
+foreach ($volume in $volumes) {
+   $drivesnaps = $snapshots | ? {$_.VolumeName -eq $volume.DeviceID } | sort InstallDate -descending
+   $snapcount = [string] $drivesnaps.count
+   $sinfo = $volume.DriveLetter
+   $sinfo += " " + $volume.DeviceID
+   $sinfo += " " + $volume.Label
+   $sinfo += $snapcount
+   write "Drive: $sinfo"
+   #$snapcount
+   foreach ($s in $drivesnaps ) {
+      $s.InstallDate
+   }
+}  
+```
+Or get a whole lotta data about volume shadow copies
+```
+# Get all fixed volumes
+$vols = Get-WmiObject Win32_Volume -Filter "DriveType=3" | Sort-Object DriveLetter
+
+# Get all shadow copies
+$snaps = Get-WmiObject Win32_ShadowCopy
+
+# Map VSS context to friendly names
+$writers = @{
+    "ClientAccessible"         = "System Restore"
+    "ClientAccessibleWriters"  = "App Writers"
+    "FileShareBackup"          = "File Share Backup"
+    "Persistent"               = "Persistent Shadow"
+    "Volatile"                 = "Volatile Shadow"
+    "Backup"                   = "Backup Writer"
+}
+
+# Collect results for table output
+$results = @()
+
+foreach ($v in $vols) {
+    $ds = $snaps | Where-Object { $_.VolumeName -eq $v.DeviceID } | Sort-Object InstallDate -Descending
+
+    if ($ds.Count -eq 0) {
+        # Volume with no shadow copies
+        $results += [PSCustomObject]@{
+            DriveLetter = $v.DriveLetter
+            VolumeID    = $v.DeviceID
+            Label       = $v.Label
+            ShadowID    = "-"
+            InstallDate = "-"
+            DevicePath  = "-"
+            Context     = "-"
+            Writer      = "-"
+        }
+    }
+    else {
+        foreach ($s in $ds) {
+            $results += [PSCustomObject]@{
+                DriveLetter = $v.DriveLetter
+                VolumeID    = $v.DeviceID
+                Label       = $v.Label
+                ShadowID    = $s.ID
+                InstallDate = $s.InstallDate
+                DevicePath  = $s.DeviceObject
+                Context     = $s.Context
+                Writer      = $writers[$s.Context]
+            }
+        }
+    }
+}
+
+# Display as a formatted table
+$results | Sort-Object DriveLetter, InstallDate -Descending | Format-Table -AutoSize
+```
