@@ -791,3 +791,363 @@ $report | Format-Table -AutoSize
 $report | Export-Csv -Path "C:\IR\SmbHandleReport.csv" `
    -NoTypeInformation
  ```
+To see which directories are shared with which access, you can run the following code.
+```
+Get-SmbShare | ForEach-Object {
+    $share = $_
+    $sddl = $share.SecurityDescriptor
+    try {
+        # Convert SDDL string to a 
+  # CommonSecurity  Descriptor object
+        $sd = New-Object System.Security.AccessControl.CommonSecurityDescriptor $false, $false, $sddl
+
+        # Pull out the current access rules
+        $accessRules = $sd.DiscretionaryAcl | ForEach-Object {
+            $sid = New-Object System.Security.Principal.SecurityIdentifier $_.SecurityIdentifier
+            $account = try {
+                $sid.Translate([System.Security.Principal.NTAccount]).Value
+            } catch {
+                $sid.Value
+            }
+
+            [PSCustomObject]@{
+                ShareName     = $share.Name
+                Path          = $share.Path
+                Description   = $share.Description
+                ShareType     = $share.ShareType
+                Identity      = $account
+                AccessType    = $_.AceType
+                Rights        = $_.AccessMask
+            }
+        }
+        $accessRules
+    } catch {
+        Write-Warning "Could not parse security descriptor for share: $($share.Name)"
+    }
+} | Format-Table -AutoSize
+```
+Combine the output of the Sysinternals handle.exe command with output from Get-SmbOpenFile to see open files by name.
+```
+# Path to Sysinternals Handle.exe program 
+# (change for your environment)
+$handlePath = "C:\sysinternals\handle.exe"
+
+# Run Handle.exe with command line option to 
+# filter to SMB redirector (\Device\Mup)
+$rawHandles = & $handlePath \Device\Mup /accepteula
+
+# Parse Handle output into structured objects
+$parsedHandles = foreach ($line in $rawHandles) {
+    # Match lines with PID and a file path under \Device\Mup
+    if ($line -match 'pid:\s*(\d+).*File.*\\Device\\Mup\\(.+)$') {
+        [PSCustomObject]@{
+            PID      = $matches[1]
+            FilePath = $matches[2]
+        }
+    }
+}
+
+# Get SMB open files
+$smbFiles = Get-SmbOpenFile | Select-Object ClientComputerName, `
+     Path, FileId
+
+# Correlate SMB open files with Handle output
+$report = foreach ($smb in $smbFiles) {
+    $match = $parsedHandles | Where-Object { $_.FilePath -like `
+       "*$($smb.FileName)*" -or $_.FilePath -like "*$($smb.Path)*" }
+    if ($match) {
+        [PSCustomObject]@{
+            ClientComputer = $smb.ClientComputerName
+            SharePath      = $smb.Path
+            FileId         = $smb.FileId
+            PID            = $match.PID
+            FileHandle     = $match.FilePath
+        }
+    }
+}
+
+# Display results
+$report | Format-Table -AutoSize
+#And export to CSV 
+$report | Export-Csv -Path "C:\Temp\SmbHandleReport.csv" `
+   -NoTypeInformation
+```
+## WMI
+See whats up with WMI
+```
+Get-WMIObject -Namespace root\Subscription -Class `
+     __EventFilter 
+Get-WMIObject -Namespace root\Subscription -Class `
+     CommandLineEventConsumer 
+Get-WMIObject -Namespace root\Subscription -Class `
+     __FilterToConsumerBinding 
+```
+Get namespaces
+```
+function Get-WmiNamespaces {
+    param (
+        [string]$Namespace = "root"
+    )
+    Get-CimInstance -Namespace $Namespace -ClassName `
+       __Namespace -ErrorAction SilentlyContinue | `
+        ForEach-Object {
+            $childNamespace = "$Namespace\$($_.Name)"
+            $childNamespace
+            Get-WmiNamespaces -Namespace $childNamespace
+        }
+}
+Get-WmiNamespaces
+```
+Intterrogate the WMI common locations for malicious activity
+```
+$namespacesToCheck = @(
+    "root\subscription",
+    "root\cimv2",
+    "root\default",
+    "root\wmi",
+    "root\security",
+    "root\Microsoft\Windows\Defender"
+)
+$results = @()
+foreach ($ns in $namespacesToCheck) {
+    Write-Host "`nChecking namespace: $ns" -ForegroundColor Cyan
+
+    # Checking for Event Filters
+    try {
+        $filters = Get-CimInstance -Namespace $ns -ClassName `
+             __EventFilter -ErrorAction Stop
+        foreach ($f in $filters) {
+            $results += [PSCustomObject]@{
+                Namespace = $ns
+                Type      = "EventFilter"
+                Name      = $f.Name
+                Query     = $f.Query
+            }
+        }
+    } catch {}
+
+    # Checking for Consumers (generic and subclasses)
+    try {
+        $consumers = Get-CimInstance -Namespace $ns -Query `
+           "SELECT * FROM __EventConsumer" -ErrorAction Stop
+        foreach ($c in $consumers) {
+            $results += [PSCustomObject]@{
+                Namespace = $ns
+                Type      = "EventConsumer"
+                Name      = $c.Name
+                Class     = $c.__Class
+            }
+        }
+    } catch {}
+
+    # Checking for Filter-to-Consumer Bindings
+    try {
+        $bindings = Get-CimInstance -Namespace $ns -ClassName `
+            __FilterToConsumerBinding -ErrorAction Stop
+        foreach ($b in $bindings) {
+            $results += [PSCustomObject]@{
+                Namespace = $ns
+                Type      = "Binding"
+                Filter    = $b.Filter
+                Consumer  = $b.Consumer
+            }
+        }
+    } catch {}
+}
+$results | Format-Table -AutoSize	# display the results 
+```
+## Physical Drives 
+Olivia Newtron Bomb would be thrilled at this if she wrote PowerShell, eh?
+```
+Get-WMIObject win32_logicaldisk | 
+   Format-Table Name, FileSystem, VolumeName, Size, Freespace 
+```
+```
+get-wmiobject win32_logicaldisk | 
+select Name,FileSystem,VolumeName, 
+   @{n="Size / GB";e={[math]::truncate($_.size / 1GB)}},
+   @{n="Free GB"; e={[math]::Truncate($_.Freespace / 1GB) }} `
+| Format-Table 
+```
+## Mapped drives
+```
+Get-PSDrive -PSProvider FileSystem | Where-Object `
+     { $_.DisplayRoot -like '\\*' } | 
+     Select-Object Name, Root, Used, Free
+```
+List mapped drives for all users (likely only use this server side).
+```
+Write-Host "Listing mapped drives for all users."
+$hku = "Registry::HKEY_USERS"
+try {
+  $sids = Get-ChildItem -Path $hku -ErrorAction Stop |
+    Where-Object {
+      $_.Name -match '^HKEY_USERS\\S-\d-\d+-(\d+-){1,14}\d+$'
+    }
+}
+catch {
+  Write-Error "Cannot access HKEY_USERS: $_"
+  exit
+}
+
+foreach ($sid in $sids) {
+
+  $sidPath = $sid.PSPath
+  $userName = try {
+    $sidObj = New-Object `
+      System.Security.Principal.SecurityIdentifier `
+      ($sid.PSChildName)
+
+    $sidObj.Translate(
+      [System.Security.Principal.NTAccount]
+    ).Value
+  }
+  catch {
+    "User ($($sid.PSChildName)) is not known."
+  }
+    $netPath = "$sidPath\Network"
+    try {
+    $drives = Get-ChildItem -Path $netPath -ErrorAction Stop
+
+    foreach ($d in $drives) {
+      $ltr = $d.PSChildName
+      $rp  = (Get-ItemProperty -Path $d.PSPath).RemotePath
+      Write-Output "$userName - Drive $ltr  $rp"
+    }
+  }
+  catch {
+    Write-Warning "No mapped drives / access denied for $userName"
+  }
+}
+```
+## Registry Export
+Just what is Mozilla up to? Hmmm?
+```
+Remove-PSDrive M
+New-PSDrive -Name "M" -PSProvider "Registry" -Root `
+     "HKLM:\SOFTWARE\Mozilla"
+Get-ChildItem -recurse "M:" | select Name, ValueCount  
+```
+Interested in adding type information and the date the key was last changed? We gotcha!
+```
+New-PSDrive -Name "M" -PSProvider "Registry" `
+  -Root "HKLM:\SOFTWARE\Mozilla" `
+  -ErrorAction SilentlyContinue
+
+$regPath = "M:\"
+$out = "C:\IR\Mozilla_Registry_export.txt"
+
+function Export-RegistryContent {
+  param([string]$Path)
+
+  try {
+    Add-Content -Path $out -Value "`n[$Path]"
+
+    $props = Get-ItemProperty -Path $Path `
+      -ErrorAction SilentlyContinue
+
+    foreach ($p in $props.PSObject.Properties) {
+
+      if ($p.Name -notin @(
+        "PSPath","PSParentPath","PSChildName",
+        "PSDrive","PSProvider"
+      )) {
+
+        $val = $p.Value
+        $typ = if ($val -ne $null) {
+          $val.GetType().Name
+        } else {
+          "Null"
+        }
+
+        $ts = (Get-Date).ToUniversalTime().ToString(
+          "yyyy-MM-dd HH:mm:ss 'UTC'"
+        )
+
+        Add-Content -Path $out `
+          -Value "$($p.Name) = $val  (Type=$typ  Time=$ts)"
+      }
+    }
+
+    $subs = Get-ChildItem -Path $Path `
+      -ErrorAction SilentlyContinue |
+      Where-Object { $_.PSIsContainer }
+
+    foreach ($s in $subs) {
+      Export-RegistryContent -Path $s.PSPath
+    }
+  }
+  catch {
+    Add-Content -Path $out `
+      -Value "Error accessing $Path : $_"
+  }
+}
+
+if (Test-Path $out) {
+  Remove-Item $out
+}
+
+Export-RegistryContent -Path $regPath
+
+Write-Host "Registry export finished. Saved to: $out"
+```
+## Scheduled Tasks
+There are some shorter code fragments in the book - but if you are going to get scheduled tasks, you really want all of the meta data and the <action>*</action> node. There can be a variety of nodes under <action>, so this code just pulls out whatever is there. During IR, it is enough to just read the block. Trying to write code to deal with the variety of <action> nodes makes this really complex. We want speed, after all.
+```
+$tasks = Get-ScheduledTask
+
+foreach ($t in $tasks) {
+  try {
+    $info = Get-ScheduledTaskInfo `
+      -TaskName $t.TaskName `
+      -TaskPath $t.TaskPath `
+      -ErrorAction Stop
+
+    $raw = Export-ScheduledTask `
+      -TaskName $t.TaskName `
+      -TaskPath $t.TaskPath `
+      -ErrorAction Stop
+
+    $xml = [xml]$raw
+    $reg = $xml.Task.RegistrationInfo
+
+    $author = $reg.Author
+    $date   = $reg.Date
+    $desc   = $reg.Description
+    $doc    = $reg.Documentation
+    $src    = $reg.Source
+    $ver    = $reg.Version
+    $state  = $info.State
+    $name   = $t.TaskName
+    $path   = $t.TaskPath
+
+    Write-Output "/**************************************/"
+    Write-Output " Author       : $author"
+    Write-Output " Date         : $date"
+    Write-Output " Description  : $desc"
+    Write-Output " Documentation: $doc"
+    Write-Output " Source       : $src"
+    Write-Output " TaskName     : $name"
+    Write-Output " TaskPath     : $path"
+    Write-Output " Version      : $ver"
+    Write-Output " State        : $state"
+
+    $act = $xml.Task.Actions
+
+    if ($act -eq $null) {
+      Write-Output "# No <Actions> node found."
+      continue
+    }
+    $sw = New-Object System.IO.StringWriter
+    $xw = New-Object System.Xml.XmlTextWriter($sw)
+    $xw.Formatting = "Indented"
+    $act.WriteTo($xw)
+    $xw.Flush()
+    $sw.ToString() | Write-Output
+  }
+  catch {
+    Write-Warning `
+      "Cannot process task '$($t.TaskName)': $($_.Exception.Message)"
+  }
+}
+```
