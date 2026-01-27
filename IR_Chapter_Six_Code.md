@@ -1580,3 +1580,207 @@ foreach ($v in $vols) {
 # Display as a formatted table
 $results | Sort-Object DriveLetter, InstallDate -Descending | Format-Table -AutoSize
 ```
+## DNS Cache
+```
+$dnsRecordTypes = @{
+  1   = "A"
+  2   = "NS"
+  5   = "CNAME"
+  6   = "SOA"
+  12  = "PTR"
+  15  = "MX"
+  16  = "TXT"
+  28  = "AAAA"
+  33  = "SRV"
+  255 = "ANY"
+}
+
+Get-DnsClientCache |
+  Select-Object Data, Name, TimeToLive,
+    @{ Name = "Type"; Expression = {
+        $t = [int]$_.Type
+        if ($dnsRecordTypes.ContainsKey($t)) {
+          $dnsRecordTypes[$t]
+        } else {
+          $t
+        }
+      }
+    } 
+```
+## Windows Event logs
+Get list of logs and sizes
+```
+Get-WinEvent -ListLog * | Where-Object { $_.RecordCount -gt 0 } | Select-Object LogName, RecordCount, LastWriteTime | Sort-Object -Property LogName 
+```
+```
+$yesterday = (Get-Date).AddHours(-24)
+Get-WinEvent -filterHashTable @{LogName='Application'; `
+   StartTime=$yesterday} |
+select ProviderName, ID  |
+group-object -NoElement ProviderName, Id |
+sort count | Format-Table -wrap -AutoSize
+```
+```
+$yesterday = (Get-Date).AddHours(-24)
+
+$ErrWarn4App = Get-WinEvent -FilterHashTable @{
+  LogName   = 'Application','System'
+  StartTime = $yesterday
+} -ErrorAction SilentlyContinue |
+  Select-Object TimeCreated,ProviderName,Id,
+                LevelDisplayName,Message
+
+$ErrWarn4App |
+  Sort-Object TimeCreated |
+  Format-Table -AutoSize
+``
+Here is the super wordy output version whcih produces two data sets. One is a basic table of values, the other is a nicely readable output of the message field.
+```
+$yesterday = (Get-Date).AddHours(-24)
+
+$ErrWarn4App = Get-WinEvent -FilterHashTable @{
+  LogName   = 'Application','System'
+  StartTime = $yesterday
+} -ErrorAction SilentlyContinue |
+  Select-Object TimeCreated,
+                ProviderName,
+                Id,
+                LevelDisplayName,
+                Message
+
+# Short table view
+$ErrWarn4App |
+  Sort-Object TimeCreated |
+  Select-Object TimeCreated,
+                ProviderName,
+                Id,
+                LevelDisplayName |
+  Format-Table -AutoSize
+
+# Full message view (no truncation)
+$ErrWarn4App |
+  Sort-Object TimeCreated |
+  Format-List TimeCreated,Message
+```
+Want to update that one and save the data to a file? Oh yeah, keep readin.
+```
+$ts = Get-Date -Format "yyyyMMdd.HHmm"
+$hn = $env:COMPUTERNAME
+
+$shortFile = "C:\ir\$ts.$hn.short.txt"
+$fullFile  = "C:\ir\$ts.$hn.full.txt"
+
+$yesterday = (Get-Date).AddHours(-24)
+$ErrWarn4App = Get-WinEvent -FilterHashTable @{
+  LogName   = 'Application','System'
+  StartTime = $yesterday
+} -ErrorAction SilentlyContinue |
+  Select-Object TimeCreated, ProviderName,
+                Id, LevelDisplayName, Message
+
+$ErrWarn4App |
+  Sort-Object TimeCreated | 
+  Select-Object TimeCreated, ProviderName,
+                Id, LevelDisplayName |
+  Format-Table -AutoSize |
+  Out-File $shortFile
+
+$ErrWarn4App |
+  Sort-Object TimeCreated |
+  Format-List TimeCreated,Message |
+  Out-File $fullFile
+```
+Here is a fun two part code chunk for the sec log. Get the log in plain text, and then extract the account names.
+```
+To extract the security log for the past 3 hours in plain text, perfect for quick searching:
+
+Get-eventlog Security -after (get-date).addhours(-3) |
+   Export-CSV C:\IR\seclog.csv
+```
+ Microsoft provides a spreadsheet that lists Security event IDs and their matching message text. The script  below performs several tasks. It pulls all events from  the Security log, reports the earliest and latest event  times, counts the events, and presents the results in a  Long Tail style summary.
+```
+# Define the path to the Excel file and worksheet name
+$excelFile = "C:\ir\WindowsSecurityAuditEvents.xlsx"
+$sheetName = "Security Audit Events"
+
+# Retrieve total number of events in the Security log
+$totalEvents = (Get-EventLog -LogName Security).Count
+
+# Fetch all events from the Security log dynamically
+$securityEventsRaw = Get-WinEvent -LogName Security
+
+# Track the earliest and latest event timestamps
+$earliestEvent = $securityEventsRaw |
+  Sort-Object TimeCreated |
+  Select-Object -First 1
+
+$latestEvent = $securityEventsRaw |
+  Sort-Object TimeCreated -Descending |
+  Select-Object -First 1
+
+# Group events by ID and count them
+$securityEvents = $securityEventsRaw |
+  Group-Object Id -NoElement |
+  Sort-Object Count -Descending
+
+# Load Excel COM object
+$excel = New-Object -ComObject Excel.Application
+$excel.Visible = $false
+$workbook = $excel.Workbooks.Open($excelFile)
+$worksheet = $workbook.Sheets.Item($sheetName)
+
+# Get the range of Event IDs and Message Summaries
+$row = 2
+$eventData = @{}
+
+while ($worksheet.Cells.Item($row,3).Value2) {
+  # Column C = Event ID
+  $rawID = $worksheet.Cells.Item($row,3).Value2
+  $eventID = [int]($rawID -replace '\s','')
+
+  # Column D = Message Summary
+  $msg = $worksheet.Cells.Item($row,4).Value2
+
+  $eventData[$eventID] = $msg
+  $row++
+}
+
+# Display summary information
+Write-Output "Total Events in Security Log: $totalEvents"
+
+$early = $earliestEvent.TimeCreated
+$late  = $latestEvent.TimeCreated
+
+Write-Output "Earliest Event: $early"
+Write-Output "Latest Event:   $late"
+Write-Output ""
+Write-Output "Event Breakdown:"
+Write-Output ""
+
+# Match event IDs and print summaries with count values
+foreach ($event in $securityEvents) {
+  $eventID = [int]$event.Name
+  $count   = $event.Count
+
+  if ($eventData.ContainsKey($eventID)) {
+    $msg = $eventData[$eventID]
+  } else {
+    $msg = "No Match"
+  }
+
+  Write-Output "$eventID ($count occurrences): $msg"
+}
+
+# Cleanup
+$workbook.Close($false)
+$excel.Quit()
+
+[System.Runtime.InteropServices.Marshal]::
+  ReleaseComObject($worksheet) | Out-Null
+
+[System.Runtime.InteropServices.Marshal]::
+  ReleaseComObject($workbook) | Out-Null
+
+[System.Runtime.InteropServices.Marshal]::
+  ReleaseComObject($excel) | Out-Null
+```
