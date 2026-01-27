@@ -1946,128 +1946,15 @@ $pairs |
          }
    }
 ```
-How about a spreadsheet like output of process events from sysmon?
-```
-param(
-   [string]$LogName =
-      'Microsoft-Windows-Sysmon/Operational'
-)
-
-function Wrap-Text {
-   param(
-      [string]$Text,
-      [int]$Width = 80
-   )
-   $pos = 0
-   while ($pos -lt $Text.Length) {
-      $len = [Math]::Min($Width,
-         $Text.Length - $pos)
-      $Text.Substring($pos,$len)
-      $pos += $len
-   }
-}
-
-# Collect process fields from last 24 hours
-$events = Get-WinEvent -FilterHashtable @{
-   LogName   = $LogName
-   Id        = 1
-   StartTime = (Get-Date).AddDays(-1)
-} |
-   ForEach-Object {
-      $xml  = [xml]$_.ToXml()
-      $user = $null
-      $img  = $null
-      $cmd  = $null
-      $proc = $null
-      $ppid = $null
-
-      foreach ($d in $xml.Event.EventData.Data) {
-         if ($d.Name -eq 'User' -or
-             $d.Name -eq 'UserID' -or
-             $d.Name -eq 'UserName') {
-            $user = $d.'#text'
-         }
-         if ($d.Name -eq 'Image') {
-            $img = $d.'#text'
-         }
-         if ($d.Name -eq 'CommandLine' -or
-             $d.Name -eq 'Command') {
-            $cmd = $d.'#text'
-         }
-         if ($d.Name -eq 'ProcessId') {
-            $proc = $d.'#text'
-         }
-         if ($d.Name -eq 'ParentProcessId') {
-            $ppid = $d.'#text'
-         }
-      }
-
-      if ($user -match '\$$') {
-         $user = "MACHINE:$user"
-      }
-
-      if ($cmd) {
-         [PSCustomObject]@{
-            User        = $user
-            Image       = $img
-            CommandLine = $cmd
-            ProcessId   = $proc
-            ParentPid   = $ppid
-         }
-      }
-   }
-
-# Long-tail by CommandLine, but show full row fields
-$summary = $events |
-   Group-Object -Property CommandLine |
-   ForEach-Object {
-      $cmd  = $_.Name
-      $any  = $_.Group | Select-Object -First 1
-      [PSCustomObject]@{
-         Count       = $_.Count
-         User        = $any.User
-         Image       = $any.Image
-         ProcessId   = $any.ProcessId
-         ParentPid   = $any.ParentPid
-         CommandLine = $cmd
-      }
-   } |
-   Sort-Object -Property Count -Descending
-
-foreach ($row in $summary) {
-   $head = '{0,5} {1} {2} {3} {4} ' -f
-      $row.Count,
-      $row.Image,
-      $row.ProcessId,
-      $row.ParentPid,
-      $row.User
-
-   $chunks = Wrap-Text -Text $row.CommandLine `
-      -Width 80
-
-   $first = $true
-   foreach ($c in $chunks) {
-      if ($first) {
-         Write-Output ($head + $c)
-         $first = $false
-      } else {
-         Write-Output (' ' * $head.Length + $c)
-      }
-   }
-}
-```
 How about a pipe delimited output eh?
 ```
 $events = Get-WinEvent -FilterHashtable @{
    LogName = "Microsoft-Windows-Sysmon/Operational"
    Id      = 1
 }
-
 foreach ($event in $events) {
-
    $xml  = [xml]$event.ToXml()
    $data = $xml.Event.EventData.Data
-
    $createdTime = $event.TimeCreated.DateTime
    $parentProcId = ($data |
       Where-Object { $_.Name -eq 'ParentProcessId' }).'#text'
@@ -2101,7 +1988,6 @@ foreach ($event in $events) {
       $commandLine
       $user
    )
-
    $line = $fields -join '|'
    $line
 }
