@@ -1633,7 +1633,7 @@ $ErrWarn4App = Get-WinEvent -FilterHashTable @{
 $ErrWarn4App |
   Sort-Object TimeCreated |
   Format-Table -AutoSize
-``
+```
 Here is the super wordy output version whcih produces two data sets. One is a basic table of values, the other is a nicely readable output of the message field.
 ```
 $yesterday = (Get-Date).AddHours(-24)
