@@ -1873,9 +1873,9 @@ foreach ($event in $events) {
 ## Sysmon 
 Love this tool. Thanks, Mark R! 
 Get recent command line history in LTA format (because there is gold in those sinlgeton events).
+
 ```
-Get-WinEvent -FilterHashtable @{LogName = `
-   'Microsoft-Windows-Sysmon/Operational'; Id = 1} |
+Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Sysmon/Operational'; Id = 1} |
   ForEach-Object {
     $xml = [xml]$_.ToXml()
     $time = $_.TimeCreated
@@ -1883,21 +1883,19 @@ Get-WinEvent -FilterHashtable @{LogName = `
     $cmd  = $null
 
     foreach ($d in $xml.Event.EventData.Data) {
-      if ($d.Name -eq 'User' -or $d.Name -eq 'UserID' -or `
-      $d.Name -eq 'UserName') { $user = $d.'#text' }
+      if ($d.Name -eq 'User' -or $d.Name -eq 'UserID' -or $d.Name -eq 'UserName') {
+          $user = $d.'#text' 
+      }
       if ($d.Name -eq 'CommandLine' -or $d.Name -eq 'Command') { 
          $cmd  = $d.'#text' 
       }
     }
-
-    [PSCustomObject]@{
-      TimeCreated = $time
-      User        = $user
-      CommandLine = $cmd
+[PSCustomObject]@{
+   TimeCreated = $time
+   User        = $user
+   CommandLine = $cmd
     }
   }
 ```
-
-
-
 How about a pipe delimited output eh?
+
