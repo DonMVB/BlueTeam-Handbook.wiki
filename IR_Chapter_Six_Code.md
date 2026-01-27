@@ -1784,3 +1784,275 @@ $excel.Quit()
 [System.Runtime.InteropServices.Marshal]::
   ReleaseComObject($excel) | Out-Null
 ```
+## Using the XML Overlay Method for Logins (Event ID 4624)
+This code will produce 4624 details - user, logon type, src ip.
+```
+# Login type mapping
+$LoginTypes = @{
+   2  = "Interactive"
+   3  = "Network"
+   4  = "Batch"
+   5  = "Service"
+   7  = "Unlock"
+   8  = "NetworkCleartext"
+   9  = "NewCredentials"
+   10 = "RemoteInteractive"
+   11 = "CachedInteractive"
+}
+
+$Logins = Get-WinEvent -FilterHashtable @{
+   LogName = 'Security'
+   Id      = 4624
+} |
+   Where-Object {
+      $xml = [xml]$_.ToXml()
+      $user = $xml.Event.EventData.Data |
+         Where-Object { $_.Name -eq 'TargetUserName' } |
+         Select-Object -ExpandProperty '#text'
+      $user -notmatch '^(SYSTEM|ANONYMOUS LOGON)$'
+   } |
+   Select-Object TimeCreated,
+      @{
+         Name = "UserName"
+         Expression = {
+            $xml = [xml]$_.ToXml()
+            $u = $xml.Event.EventData.Data |
+               Where-Object { $_.Name -eq 'TargetUserName' } |
+               Select-Object -ExpandProperty '#text'
+            if ($u -match '\$$') {
+               "MACHINE:$u"
+            } else {
+               $u
+            }
+         }
+      },
+      @{
+         Name = "LoginType"
+         Expression = {
+            $xml = [xml]$_.ToXml()
+            $lt = $xml.Event.EventData.Data |
+               Where-Object { $_.Name -eq 'LogonType' } |
+               Select-Object -ExpandProperty '#text'
+            $LoginTypes[[int]$lt]
+         }
+      },
+      @{
+         Name = "SourceIP"
+         Expression = {
+            $xml = [xml]$_.ToXml()
+            $ip = $xml.Event.EventData.Data |
+               Where-Object { $_.Name -eq 'IpAddress' } |
+               Select-Object -ExpandProperty '#text'
+            if ($ip -eq "::1") { "127.0.0.1" } else { $ip }
+         }
+      }
+
+Write-Host "# Logins: $($Logins.Count)"
+$Logins
+```
+## Event ID 4688 and Command Line Auditing
+Ah, event 4688. What a wonderful thing.
+```
+$events = Get-WinEvent -MaxEvents 100 -FilterHashtable `
+   @{LogName="Security"; Id=4688}
+
+foreach ($event in $events) {
+    $xml  = [xml]$event.ToXml()
+    $time = $event.TimeCreated
+    $cmd  = ($xml.Event.EventData.Data |
+                Where-Object { $_.Name -eq "CommandLine" } |
+                Select-Object -ExpandProperty '#text' `
+                   -ErrorAction SilentlyContinue)
+
+    # Default to blank or a placeholder if missing
+    if (-not $cmd) { $cmd = "<no command line>" }
+
+    "$time | $cmd"
+}
+```
+## Sysmon 
+Love this tool. Thanks, Mark R!
+```
+param(
+   [string]$LogName =
+      'Microsoft-Windows-Sysmon/Operational'
+)
+
+# Collect User + CommandLine pairs from last 24 hours
+$pairs = Get-WinEvent -FilterHashtable @{
+   LogName   = $LogName
+   Id        = 1
+   StartTime = (Get-Date).AddDays(-1)
+} |
+   ForEach-Object {
+      $xml     = [xml]$_.ToXml()
+      $user    = $null
+      $cmd     = $null
+      $procId  = $null
+      $parentId = $null
+
+      foreach ($d in $xml.Event.EventData.Data) {
+         if ($d.Name -eq 'User' -or
+             $d.Name -eq 'UserID' -or
+             $d.Name -eq 'UserName') {
+            $user = $d.'#text'
+         }
+         if ($d.Name -eq 'CommandLine' -or
+             $d.Name -eq 'Command') {
+            $cmd = $d.'#text'
+         }
+         if ($d.Name -eq 'ProcessId') {
+            $procId = $d.'#text'
+         }
+         if ($d.Name -eq 'ParentProcessId') {
+            $parentId = $d.'#text'
+         }
+      }
+
+      if ($user -match '\$$') {
+         $user = "MACHINE:$user"
+      }
+
+      if ($cmd) {
+         [PSCustomObject]@{
+            User        = $user
+            CommandLine = $cmd
+            ProcessId   = $procId
+            ParentPid   = $parentId
+         }
+      }
+   }
+
+# Count and display per user, sorted by count
+$pairs |
+   Group-Object -Property User,CommandLine |
+   ForEach-Object {
+      $parts = $_.Name.Split(',')
+      [PSCustomObject]@{
+         User        = $parts[0].Trim()
+         CommandLine = $parts[1].Trim()
+         Count       = $_.Count
+      }
+   } |
+   Sort-Object User,
+      @{ Expression = 'Count'; Descending = $true } |
+   Group-Object -Property User |
+   ForEach-Object {
+      Write-Output "User: $($_.Name)"
+      $_.Group |
+         Sort-Object -Property Count -Descending |
+         ForEach-Object {
+            "{0,5}  {1}" -f $_.Count, $_.CommandLine
+         }
+   }
+```
+How about a spreadsheet like output of process events from sysmon?
+```
+param(
+   [string]$LogName =
+      'Microsoft-Windows-Sysmon/Operational'
+)
+
+function Wrap-Text {
+   param(
+      [string]$Text,
+      [int]$Width = 80
+   )
+   $pos = 0
+   while ($pos -lt $Text.Length) {
+      $len = [Math]::Min($Width,
+         $Text.Length - $pos)
+      $Text.Substring($pos,$len)
+      $pos += $len
+   }
+}
+
+# Collect process fields from last 24 hours
+$events = Get-WinEvent -FilterHashtable @{
+   LogName   = $LogName
+   Id        = 1
+   StartTime = (Get-Date).AddDays(-1)
+} |
+   ForEach-Object {
+      $xml  = [xml]$_.ToXml()
+      $user = $null
+      $img  = $null
+      $cmd  = $null
+      $proc = $null
+      $ppid = $null
+
+      foreach ($d in $xml.Event.EventData.Data) {
+         if ($d.Name -eq 'User' -or
+             $d.Name -eq 'UserID' -or
+             $d.Name -eq 'UserName') {
+            $user = $d.'#text'
+         }
+         if ($d.Name -eq 'Image') {
+            $img = $d.'#text'
+         }
+         if ($d.Name -eq 'CommandLine' -or
+             $d.Name -eq 'Command') {
+            $cmd = $d.'#text'
+         }
+         if ($d.Name -eq 'ProcessId') {
+            $proc = $d.'#text'
+         }
+         if ($d.Name -eq 'ParentProcessId') {
+            $ppid = $d.'#text'
+         }
+      }
+
+      if ($user -match '\$$') {
+         $user = "MACHINE:$user"
+      }
+
+      if ($cmd) {
+         [PSCustomObject]@{
+            User        = $user
+            Image       = $img
+            CommandLine = $cmd
+            ProcessId   = $proc
+            ParentPid   = $ppid
+         }
+      }
+   }
+
+# Long-tail by CommandLine, but show full row fields
+$summary = $events |
+   Group-Object -Property CommandLine |
+   ForEach-Object {
+      $cmd  = $_.Name
+      $any  = $_.Group | Select-Object -First 1
+      [PSCustomObject]@{
+         Count       = $_.Count
+         User        = $any.User
+         Image       = $any.Image
+         ProcessId   = $any.ProcessId
+         ParentPid   = $any.ParentPid
+         CommandLine = $cmd
+      }
+   } |
+   Sort-Object -Property Count -Descending
+
+foreach ($row in $summary) {
+   $head = '{0,5} {1} {2} {3} {4} ' -f
+      $row.Count,
+      $row.Image,
+      $row.ProcessId,
+      $row.ParentPid,
+      $row.User
+
+   $chunks = Wrap-Text -Text $row.CommandLine `
+      -Width 80
+
+   $first = $true
+   foreach ($c in $chunks) {
+      if ($first) {
+         Write-Output ($head + $c)
+         $first = $false
+      } else {
+         Write-Output (' ' * $head.Length + $c)
+      }
+   }
+}
+```
