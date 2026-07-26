@@ -1,7 +1,6 @@
-
 # Welcome to the Blue Team Handbook Incident Response wiki!
 
-Here you will find a wide variety of Blue Team focused commands and tutorials from "Blue Team Handbook: Incident Response Edition: A condensed field guide for the Cyber Security Incident Responder". BTHb:INRE was first published in 2014, and is getting a major update in 2025, and soon to be on the O'Reilly Books online platform. (All material (c) 2014, 2025 Don Murdoch). 
+Here you will find a wide variety of Blue Team focused commands and tutorials from "Blue Team Handbook: Incident Response Edition: A condensed field guide for the Cyber Security Incident Responder". BTHb:INRE was first published in 2014, and is getting a major update in 2025, and soon to be on the O'Reilly Books online platform. (All material (c) 2014, 2025 Don Murdoch).   There is also a specific page for the [SOC book.](https://github.com/DonMVB/BlueTeam-Handbook/wiki/SOC_Code) 
 
 1. [[Essential Pattern Matching Tutorial for Grep ‐ Incident Response]]
 2. [[Windows 10 11 Auto Start Extensibility Points (ASEPs)]]
