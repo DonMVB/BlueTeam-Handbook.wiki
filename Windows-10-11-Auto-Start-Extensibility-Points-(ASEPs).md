@@ -2,9 +2,13 @@
 
 BTHb Code:
 
-1. Analysis code - at v 2.09 as of 9/1/26
-2. Synthetic test generators - written during Aug 2026.
-3. Comparison tool (before/after) - at V1 as of 8/3/2026
+1. Analysis code - at v 2.09 as of 9/1/26 "asep_analyzer_*.ps1"
+2. Synthetic test generators - written during Aug 2026.  
+These are all named "create_test_*" with the name hinting at collection level and the ASEP test.
+There is a "run_all_synthetic_checks*.ps1" script as well, which has an 'enable / disable' command line swiitch. 
+3. Comparison tool (before/after) - at V1 as of 8/3/2026. "compare_asep_json*.ps1"
+
+Check it out [here.](https://github.com/DonMVB/BTHbIR/tree/main/ASEP)
 
 # How To (ConOps)
 
