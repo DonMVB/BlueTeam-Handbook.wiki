@@ -29,14 +29,14 @@ PS C:\scripts\ASEP_Analyzer> .\compare_asep_json_V_01.ps1 -Before  ./ASEP_L3_ALI
     AFTER  : ASEP_L3_ALIENNBK_20260901_113613.json       880 entries
     DELTA  : -13 entries
 
-   ActiveSetup  (0 new  1 removed  0 changed  7 identical)
+  ---- ActiveSetup  (0 new  1 removed  0 changed  7 identical)
     [REMOVED] {ASEP0000-ACTI-4304-8304-ASEPSYNTH0001}  |  StubPath=C:\ASEP_SyntheticCheck\active_setup_l3.exe  RegistryPath=HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components
 
-   BrowserHelperObjects  (0 new  1 removed  0 changed  2 identical)
-    [REMOVED] {EEEEEEEE-0002-4302-8302-EEEEEEEEEEEE}  |  Description=Unknown  DLLPath=Unknown  RegistryPath=HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\B...
+  ---- BrowserHelperObjects  (0 new  1 removed  0 changed  2 identical)
+    [REMOVED] {EEEEEEEE-0002-4302-8302-EEEEEEEEEEEE}  |  Description=Unknown  DLLPath=Unknown  RegistryPath=HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects
 
-   COM  (0 new  2 removed  0 changed  25 identical)
-    [REMOVED] {CCCCCCCC-0312-4312-8312-CCCCCCCCCCCC} | HKCU (64-bit) | InprocServer32  |  FriendlyName=ASEP Synthetic Level 3 COM Hijack (safe to delete)  Module=C:\ASEP_SyntheticCheck\hijack_com_l3.dll  ThreadingModel=Apartment  ShadowsHKLM=True  RegistryPath=HKCU\SOFTWARE\Classes\CLSID\{CCCCCCCC-0312-4312-8312-CCCC...
-    [REMOVED] {FFFFFFFF-0003-4303-8303-FFFFFFFFFFFF} | HKCU (64-bit) | InprocServer32  |  Module=C:\ASEP_SyntheticCheck\shell_ext_l3.dll  ThreadingModel=Apartment  ShadowsHKLM=False  RegistryPath=HKCU\SOFTWARE\Classes\CLSID\{FFFFFFFF-0003-4303-8303-FFFF...
+  ---- COM  (0 new  2 removed  0 changed  25 identical)
+    [REMOVED] {CCCCCCCC-0312-4312-8312-CCCCCCCCCCCC} | HKCU (64-bit) | InprocServer32  |  FriendlyName=ASEP Synthetic Level 3 COM Hijack (safe to delete)  Module=C:\ASEP_SyntheticCheck\hijack_com_l3.dll  ThreadingModel=Apartment  ShadowsHKLM=True  RegistryPath=HKCU\SOFTWARE\Classes\CLSID\{CCCCCCCC-0312-4312-8312-CCCCCCCCCCCC}\InprocServer32
+    [REMOVED] {FFFFFFFF-0003-4303-8303-FFFFFFFFFFFF} | HKCU (64-bit) | InprocServer32  |  Module=C:\ASEP_SyntheticCheck\shell_ext_l3.dll  ThreadingModel=Apartment  ShadowsHKLM=False  RegistryPath=HKCU\SOFTWARE\Classes\CLSID\{FFFFFFFF-0003-4303-8303-FFFFFFFFFFFF}\InprocServer32
 
 ```
